@@ -156,6 +156,9 @@ class MonitorLoopTests(unittest.TestCase):
             def capture_array(self):
                 return np.full((2, 2, 3), (120, 30, 10), dtype=np.uint8)
 
+            def close(self):
+                pass
+
         adapter = FakeAdapter()
         clock = iter((0.0, 0.1, 0.2, 0.6, 0.7))
         with (

@@ -18,10 +18,12 @@ MISSING_CV2_MESSAGE = (
 )
 
 WAYLAND_MESSAGE = (
-    "Monitor (screen) sync isn't available on Wayland yet — Wayland has no "
-    "direct screen grab. Music sync and manual control still work. For screen "
-    "sync, log out and choose an X11/Xorg session (running under XWayland does "
-    "not help). Wayland capture via the desktop portal is planned."
+    "Monitor (screen) sync isn't available on this Wayland session. LumiSync "
+    "supports Wayland screen capture on wlroots-based compositors (Hyprland, "
+    "Sway, ...) via wlr-screencopy; your compositor doesn't advertise that "
+    "protocol, which likely means GNOME or KDE. Music sync and manual control "
+    "still work. Wayland capture via the xdg-desktop-portal for GNOME/KDE is "
+    "planned."
 )
 
 
@@ -108,10 +110,20 @@ class ScreenGrab:
                     monitor_idx = 1 if len(self.camera.monitors) > 1 else 0
                 self.capture_method = partial(self.camera.grab, self.camera.monitors[monitor_idx])
             else:
-                # TODO: Wayland capture via xdg-desktop-portal ScreenCast +
-                # PipeWire. Until then, fail with an actionable message rather
-                # than a raw NotImplementedError.
-                raise WaylandUnsupportedError(WAYLAND_MESSAGE)
+                # Wayland: try wlr-screencopy (Hyprland, Sway, and other
+                # wlroots compositors). GNOME/KDE don't advertise that
+                # protocol and need the xdg-desktop-portal + PipeWire path,
+                # which isn't implemented yet.
+                try:
+                    from .wlr_capture import WlrScreencopyGrab, WlrScreencopyUnavailable
+                except ImportError as exc:
+                    raise WaylandUnsupportedError(WAYLAND_MESSAGE) from exc
+
+                try:
+                    self._wlr_grab = WlrScreencopyGrab(display_index=self.display_index)
+                except WlrScreencopyUnavailable as exc:
+                    raise WaylandUnsupportedError(WAYLAND_MESSAGE) from exc
+                self.capture_method = self._wlr_grab.grab_rgb
 
     def capture_array(self) -> Optional[np.ndarray]:
         """Capture the screen as a contiguous ``(H, W, 3)`` uint8 RGB array.
@@ -144,6 +156,20 @@ class ScreenGrab:
         if array is None:
             return None
         return Image.fromarray(array)
+
+    def close(self) -> None:
+        """Release backend resources.
+
+        Only the wlr-screencopy backend needs this: its Wayland connection
+        must be torn down while the interpreter is still fully alive.
+        Finalizing it via ``__del__`` during interpreter shutdown instead
+        (e.g. because the last reference was dropped right as the process
+        exits) can crash the process, since cffi's finalizers may run after
+        the modules they depend on have already been torn down.
+        """
+        wlr_grab = getattr(self, "_wlr_grab", None)
+        if wlr_grab is not None:
+            wlr_grab.close()
 
 
 def apply_brightness(
@@ -178,47 +204,50 @@ def start(server: socket.socket, device: Dict[str, Any]) -> None:
     last_sent: Optional[List[Tuple[int, int, int]]] = None
     last_sent_at: Optional[float] = None
 
-    while True:
-        frame_start = time.monotonic()
-        try:
-            frame = screen_grab.capture_array()
-        except ScreenCaptureDependencyError as exc:
-            print(f"Monitor sync unavailable: {exc}")
-            return
-        except OSError:
-            print("Warning: Screenshot failed, trying again...")
-            continue
+    try:
+        while True:
+            frame_start = time.monotonic()
+            try:
+                frame = screen_grab.capture_array()
+            except ScreenCaptureDependencyError as exc:
+                print(f"Monitor sync unavailable: {exc}")
+                return
+            except OSError:
+                print("Warning: Screenshot failed, trying again...")
+                continue
 
-        if frame is None:
-            time.sleep(0.01)
-            continue
+            if frame is None:
+                time.sleep(0.01)
+                continue
 
-        height, width = frame.shape[:2]
-        aspect_ratio = width / max(1, height)
-        if mapping is None or aspect_ratio != mapping_aspect:
-            mapping = led_mapping.generate_screen_mapping(segment_count, aspect_ratio)
-            mapping_aspect = aspect_ratio
+            height, width = frame.shape[:2]
+            aspect_ratio = width / max(1, height)
+            if mapping is None or aspect_ratio != mapping_aspect:
+                mapping = led_mapping.generate_screen_mapping(segment_count, aspect_ratio)
+                mapping_aspect = aspect_ratio
 
-        colors = processing.average_zone_colors(
-            frame, mapping, gamma_correct=SYNC.gamma_correct
-        )
-        colors = processing.apply_saturation(colors, SYNC.saturation)
-        colors = utils.resample_colors_to_count(colors, segment_count)
-        colors = processing.apply_brightness(colors, BRIGHTNESS.monitor)
-        smoothed = smoother.update(colors)
+            colors = processing.average_zone_colors(
+                frame, mapping, gamma_correct=SYNC.gamma_correct
+            )
+            colors = processing.apply_saturation(colors, SYNC.saturation)
+            colors = utils.resample_colors_to_count(colors, segment_count)
+            colors = processing.apply_brightness(colors, BRIGHTNESS.monitor)
+            smoothed = smoother.update(colors)
 
-        now = time.monotonic()
-        if processing.frame_needs_send(
-            last_sent,
-            smoothed,
-            SYNC.delta_threshold,
-            last_sent_at=last_sent_at,
-            now=now,
-        ):
-            adapter.set_segments(smoothed)
-            last_sent = smoothed
-            last_sent_at = now
+            now = time.monotonic()
+            if processing.frame_needs_send(
+                last_sent,
+                smoothed,
+                SYNC.delta_threshold,
+                last_sent_at=last_sent_at,
+                now=now,
+            ):
+                adapter.set_segments(smoothed)
+                last_sent = smoothed
+                last_sent_at = now
 
-        elapsed = time.monotonic() - frame_start
-        if elapsed < frame_interval:
-            time.sleep(frame_interval - elapsed)
+            elapsed = time.monotonic() - frame_start
+            if elapsed < frame_interval:
+                time.sleep(frame_interval - elapsed)
+    finally:
+        screen_grab.close()

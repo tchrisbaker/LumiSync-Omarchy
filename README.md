@@ -21,7 +21,7 @@ Visit the website: [lumisync.minlor.net](https://lumisync.minlor.net)
 ---
 
 > [!NOTE]
-> This project is in active development. Windows is fully supported; Linux X11 is partial, macOS/Wayland are WIP.
+> This project is in active development. Windows is fully supported; Linux X11 and wlroots-based Wayland (Hyprland, Sway, ...) are partial; GNOME/KDE Wayland and macOS are WIP.
 
 ## ✨ Features
 
@@ -107,8 +107,10 @@ pip install -e .
   not yet finished.
 
 > **Platform notes:** Windows is fully supported. On Linux, device control,
-> music sync, and manual control work on X11 and Wayland; **screen (monitor)
-> sync currently requires an X11/Xorg session** — Wayland capture is planned.
+> music sync, and manual control work on X11 and Wayland. Screen (monitor)
+> sync works on X11 and on **wlroots-based Wayland compositors** (Hyprland,
+> Sway, ...) via `wlr-screencopy`; GNOME/KDE Wayland sessions still need the
+> xdg-desktop-portal + PipeWire path, which isn't implemented yet.
 
 ## 🚀 Usage
 
@@ -191,13 +193,15 @@ python tools/capture_readme_screenshots.py --material acrylic
 |----------|---------------|--------|
 | Windows | dxcam | ✅ Full support |
 | Linux (X11) | mss | ⚠️ Partial |
-| Linux (Wayland) | - | 🚧 WIP |
+| Linux (Wayland, wlroots) | wlr-screencopy | ⚠️ Partial |
+| Linux (Wayland, GNOME/KDE) | - | 🚧 WIP |
 | macOS | - | 🚧 WIP |
 
 ## 🗺️ Roadmap
 
 - [x] Multi-device support
-- [ ] Wayland & macOS screen capture
+- [x] Wayland screen capture (wlroots compositors, via wlr-screencopy)
+- [ ] Wayland screen capture on GNOME/KDE (xdg-desktop-portal + PipeWire) & macOS
 - [x] Basic color control mode
 - [ ] Custom sync algorithms
 - [ ] Plugin system for community extensions

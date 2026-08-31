@@ -145,6 +145,7 @@ class MonitorSyncWorker(QObject):
         Frame pacing and a delta check keep CPU and UDP traffic bounded.
         """
         adapters = {}
+        screen_grab = None
         try:
             # One driver per device; enable its segment/streaming mode once.
             for device in self.devices:
@@ -163,7 +164,6 @@ class MonitorSyncWorker(QObject):
                 last_sent[key] = None
                 last_sent_at[key] = None
 
-            screen_grab = None
             current_display_index = -1
             mapping_check_counter = 0
             empty_capture_count = 0
@@ -183,6 +183,8 @@ class MonitorSyncWorker(QObject):
                     # Screen capture and color processing
                     desired_display = int(self.controller.get_monitor_display())
                     if screen_grab is None or desired_display != current_display_index:
+                        if screen_grab is not None:
+                            screen_grab.close()
                         current_display_index = desired_display
                         screen_grab = monitor.ScreenGrab(display_index=current_display_index)
                         cached_mappings.clear()
@@ -196,6 +198,7 @@ class MonitorSyncWorker(QObject):
                                 "Check the display selected in Settings if lights stay dark."
                             )
                         if empty_capture_count >= 120:
+                            screen_grab.close()
                             screen_grab = None
                             current_display_index = -1
                             empty_capture_count = 0
@@ -270,6 +273,11 @@ class MonitorSyncWorker(QObject):
         except Exception as e:
             self.error_occurred.emit(f"Monitor sync error: {str(e)}")
         finally:
+            if screen_grab is not None:
+                try:
+                    screen_grab.close()
+                except Exception:
+                    pass
             for adapter in adapters.values():
                 try:
                     adapter.end_stream()
