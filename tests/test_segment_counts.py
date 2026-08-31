@@ -157,7 +157,7 @@ class SegmentCountTests(unittest.TestCase):
         self.assertEqual(widget.get_mapping(), list(reversed(original)))
         self.assertIn(led_mapping.NORMALIZED_MAPPING_KEY, saved)
 
-    def test_test_colors_follow_mapped_screen_rectangles(self):
+    def test_test_colors_stay_with_led_identity_not_screen_rectangle(self):
         class FakeSettings:
             def value(self, _key, default=None):
                 return default
@@ -176,12 +176,18 @@ class SegmentCountTests(unittest.TestCase):
         widget._test_mode_active = True
 
         widget._update_test_display()
-        before = sent_colors[-1]
+        before_mapping = widget.get_mapping()
+        before_colors = sent_colors[-1]
         widget._reverse_order()
-        after = sent_colors[-1]
+        after_colors = sent_colors[-1]
 
-        self.assertNotEqual(before, after)
-        self.assertEqual(after, list(reversed(before)))
+        # Each physical LED keeps its own fixed identity color no matter
+        # which screen region it's currently assigned to -- that's what lets
+        # you spot a given LED on the real strip and rely on it for the rest
+        # of the drag-to-calibrate workflow. Only the region assignment
+        # itself (the mapping) should change on a swap.
+        self.assertEqual(after_colors, before_colors)
+        self.assertEqual(widget.get_mapping(), list(reversed(before_mapping)))
 
     def test_start_monitor_sync_stops_mapping_test_before_live_stream(self):
         events = []

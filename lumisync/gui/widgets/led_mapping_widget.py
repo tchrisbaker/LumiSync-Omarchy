@@ -589,19 +589,24 @@ class LedMappingWidget(QWidget):
             self._razer_mode_enabled = False
 
     def _zone_colors(self) -> Dict[int, Tuple[int, int, int]]:
+        # Each LED keeps a fixed identity color regardless of which screen
+        # region it's currently assigned to. That's what makes the tiles
+        # visibly follow a drag (a swap moves the *rect* a given LED index
+        # is drawn at, not its color), and lets you memorize "physical LED 3
+        # is cyan" once and rely on it for the rest of the calibration.
         return {
-            index: rect_test_color(rect)
-            for index, rect in enumerate(self.get_mapping())
+            index: zone_test_color(index)
+            for index in range(len(self.get_mapping()))
         }
 
     def _refresh_test_colors(self) -> None:
         if not self._test_mode_active:
             return
-        led_colors = [rect_test_color(rect) for rect in self.get_mapping()]
+        led_colors = [zone_test_color(index) for index in range(len(self.get_mapping()))]
         self._send_colors_to_strip(led_colors, skip_razer_enable=True)
 
     def _update_test_display(self) -> None:
-        led_colors = [rect_test_color(rect) for rect in self.get_mapping()]
+        led_colors = [zone_test_color(index) for index in range(len(self.get_mapping()))]
         self.screen_preview.set_zone_colors(self._zone_colors())
         self._send_colors_to_strip(led_colors, skip_razer_enable=False)
 
